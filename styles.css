@@ -1,0 +1,48 @@
+:root{--bg:#f3f4f6;--panel:#fff;--ink:#171717;--muted:#666;--yellow:#f5c400;--line:#ddd}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px system-ui,-apple-system,Segoe UI,sans-serif}
+header{background:#171717;color:#fff;padding:18px 16px;border-bottom:5px solid var(--yellow)}
+header strong{font-size:21px;letter-spacing:1px}header small{display:block;color:#ddd;margin-top:3px}
+main{max-width:850px;margin:auto;padding:14px}
+nav{display:flex;gap:7px;overflow:auto;margin:0 0 14px}
+nav button{white-space:nowrap;border:1px solid #ccc;background:#fff;border-radius:10px;padding:10px 13px;font-weight:650}
+nav button.active{background:var(--yellow);border-color:var(--yellow)}
+section{display:none}section.active{display:block}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:15px;margin-bottom:13px}
+h2{font-size:18px;margin:0 0 12px}h3{font-size:15px;margin:0 0 8px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+label{display:block;font-size:13px;color:var(--muted);margin-bottom:4px}
+input,select,textarea{width:100%;padding:11px;border:1px solid #ccc;border-radius:9px;background:#fff;color:#111;font:inherit}
+button{cursor:pointer}.primary{background:#171717;color:#fff;border:0;border-radius:10px;padding:12px 15px;font-weight:700}
+.yellow{background:var(--yellow);color:#111;border:0;border-radius:10px;padding:12px 15px;font-weight:750}
+.ghost{background:#fff;border:1px solid #bbb;border-radius:9px;padding:9px 11px}
+.danger{color:#a11;border-color:#d99}
+.item{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center;border-top:1px solid #eee;padding:10px 0}
+.item:first-child{border-top:0}.muted{color:var(--muted);font-size:13px}
+.money{font-weight:750;font-variant-numeric:tabular-nums}
+.total{font-size:26px;font-weight:850}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:8px 5px;border-bottom:1px solid #eee;font-size:13px}
+@media(max-width:540px){.grid{grid-template-columns:1fr 1fr}.item{grid-template-columns:1fr auto}}
+
+/* --- Fase 1: PWA --- */
+[hidden]{display:none!important}
+header{position:relative}
+#netBadge{position:absolute;right:14px;top:16px;background:var(--yellow);color:#111;font-size:12px;font-weight:750;padding:5px 10px;border-radius:999px}
+#updateBar{position:fixed;left:10px;right:10px;bottom:10px;z-index:50;background:#171717;color:#fff;border:2px solid var(--yellow);border-radius:14px;padding:12px 14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;box-shadow:0 6px 20px rgba(0,0,0,.35)}
+#updateBar span{flex:1 1 180px;font-size:14px}
+.pwaRow{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid #eee;font-size:14px}
+.pwaRow:first-of-type{border-top:0}.pwaRow b{text-align:right}
+
+/* --- Fase 2 · Bloque 1: avisos y protección de datos --- */
+#toasts{position:fixed;left:10px;right:10px;top:calc(10px + env(safe-area-inset-top,0px));z-index:70;display:flex;flex-direction:column;gap:8px;pointer-events:none;max-width:560px;margin:0 auto}
+.toast{pointer-events:auto;background:#171717;color:#fff;border-left:5px solid var(--yellow);border-radius:12px;padding:6px 8px 6px 14px;display:flex;gap:10px;align-items:center;min-height:48px;box-shadow:0 6px 20px rgba(0,0,0,.35);font-size:14px}
+.toast.warn{border-left-color:#f5a000}.toast.error{border-left-color:#e5484d}
+.toast span{flex:1;padding:6px 0}
+.toast button{background:transparent;color:#fff;border:1px solid #777;border-radius:9px;min-height:48px;min-width:48px;padding:0 12px;font:inherit;font-weight:650}
+#protBanner{margin:0 0 14px;border:2px solid #e5a800;background:#fff3cd;border-radius:14px;padding:12px 14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+#protBanner.err{border-color:#d33;background:#fde8e8}
+#protBanner span{flex:1 1 220px;font-size:14px}
+.tap{min-height:48px}
+.copy{border-top:1px solid #eee;padding:10px 0}.copy:first-child{border-top:0}
+.copyActions{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+#protMsg,#protReason{white-space:pre-line}

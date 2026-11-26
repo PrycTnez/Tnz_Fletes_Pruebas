@@ -1,0 +1,49 @@
+TNZ FLETES v2.2.1  -  Fase 2, Bloque 1: BLINDAJE DE DATOS
+=========================================================
+
+QUE CAMBIA
+- Tus datos ahora se guardan con numero de version y con proteccion contra perdidas.
+- Tus datos originales de la v2.1.0 (clave "tnzData") NO se tocan ni se borran: se migran
+  a una clave nueva y antes se guarda una copia exacta verificada. Si la copia falla, NO se migra.
+- Si hay datos danados: se aparta una copia, se bloquea el guardado y la app te avisa.
+  Nunca se reemplazan solos por valores de fabrica.
+- Cada guardado deja una "copia previa" y se comprueba que quedo bien escrito.
+- Si falla un guardado, aparece un aviso claro y tus datos anteriores siguen intactos.
+- Dos ventanas (app instalada y Chrome) se sincronizan solas y avisan si editas lo mismo.
+- Avisos que no bloquean la pantalla (ya no hay ventanas emergentes de "Servicio guardado").
+- Nueva tarjeta en Ajustes: "Proteccion de datos" (estado, copias, verificar, restaurar).
+- El proyecto ahora esta dividido en index.html + app.js + styles.css + sw.js.
+- Tarifas, cotizador, catalogo, navegacion y apariencia: SIN CAMBIOS (comprobado).
+
+ARCHIVOS (subir TODOS juntos, sin carpetas)
+index.html, app.js, styles.css, sw.js, manifest.webmanifest,
+icon-192.png, icon-512.png, icon-maskable-512.png, apple-touch-icon.png
+(app.js y styles.css son NUEVOS en el repositorio)
+
+ANTES DE ACTUALIZAR (recomendado)
+Abre la app > Servicios > "Exportar respaldo" y guarda el archivo en tu telefono.
+
+COMO ACTUALIZAR DESDE ANDROID
+1. Descarga el ZIP y extraelo (Mis archivos > toca el ZIP > Extraer).
+2. En Chrome entra a github.com, abre tu repositorio.
+3. Add file > Upload files > "choose your files" > selecciona los 9 archivos de arriba.
+4. Commit changes (mensaje: "v2.2.1 Bloque 1"). Espera 1 a 3 minutos.
+5. Abre la app con internet: aparece "Hay una version nueva" > "Actualizar ahora".
+6. Revisa: Ajustes > Aplicacion > Version 2.2.1.
+   Ajustes > Proteccion de datos > "Datos integros" y los mismos servicios/articulos de antes.
+
+VOLVER ATRAS (solo si fuera indispensable; NO fue probado)
+La v2.1.0 solo lee la clave original "tnzData", que queda congelada tal como estaba al migrar.
+Si regresaras a la 2.1.0, veria los datos de ANTES de actualizar; lo que guardes en la 2.2.0
+no se pierde (queda en la clave nueva) pero la 2.1.0 no lo muestra. Por eso: exporta un respaldo
+(Servicios > Exportar respaldo) antes de cualquier cambio de version y avisame antes de volver atras.
+
+LIMITES CONOCIDOS (se atienden en bloques siguientes)
+- Editar un articulo con recargo de $50 o $100 lo deja en $0 (error de v2.1.0; se corrige en el Bloque 3).
+  Si te pasa, de inmediato: Ajustes > Proteccion de datos > Copia previa > Restaurar.
+  (La copia previa solo cubre el ULTIMO cambio: el siguiente guardado la reemplaza.)
+- Importar respaldo sigue sin vista previa ni confirmacion (Bloque 2); queda deshacer con "Copia previa".
+- Las copias automaticas viven dentro del mismo telefono: no sustituyen un respaldo exportado.
+
+
+AUDITORÍA 2.2.1: Renderizado de datos dinámicos con textContent/DOM; no innerHTML. Web Locks no disponible: operaciones de guardado/recuperación se bloquean por seguridad.

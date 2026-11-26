@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#171717">
+<title>TNZ FLETES</title>
+<meta name="description" content="TNZ FLETES: cotizaciones, servicios y control de fletes locales.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header><span id="netBadge" hidden>Sin conexión</span><strong>TNZ FLETES</strong><small>Movemos lo que necesites · Control de cotizaciones y servicios</small></header>
+<main>
+<div id="protBanner" hidden role="alert"><span id="protBannerText"></span><button class="yellow tap" id="protBannerGo">Ver opciones</button></div>
+<nav>
+<button class="active" data-tab="quote">Cotizar</button>
+<button data-tab="catalog">Artículos</button>
+<button data-tab="history">Servicios</button>
+<button data-tab="settings">Ajustes</button>
+</nav>
+
+<section id="quote" class="active">
+<div class="card">
+<h2>Datos del servicio</h2>
+<div class="grid">
+<div><label>Distancia con carga (km)</label><input id="loaded" type="number" min="0" step=".1" value="5"></div>
+<div><label>Kilómetros adicionales vacío (km)</label><input id="empty" type="number" min="0" step=".1" value="0"></div>
+<div><label>Viajes</label><input id="trips" type="number" min="1" step="1" value="1"></div>
+<div><label>Paradas adicionales</label><input id="stops" type="number" min="0" step="1" value="0"></div>
+</div>
+<p class="muted">La tarifa comercial se calcula por distancia con carga. Los kilómetros vacíos se consideran en el costo interno.</p>
+</div>
+<div class="card">
+<h2>Artículos y maniobras</h2>
+<div class="grid">
+<div><label>Artículo del catálogo</label><select id="itemSelect"></select></div>
+<div><label>Cantidad</label><input id="itemQty" type="number" min="1" value="1"></div>
+</div>
+<div class="actions"><button class="yellow" id="addItem">Agregar artículo</button></div>
+<div id="quoteItems" style="margin-top:10px"></div>
+<div class="actions"><button class="ghost" id="newCustomFromQuote">+ Crear artículo personalizado</button></div>
+</div>
+<div class="card">
+<h2>Otros ajustes</h2>
+<div class="grid">
+<div><label>Otros cargos (+$)</label><input id="other" type="number" min="0" value="0"></div>
+<div><label>Descuento (-$)</label><input id="discount" type="number" min="0" value="0"></div>
+</div>
+</div>
+<div class="card">
+<h2>Resultado de cotización</h2>
+<div class="muted">Tarifa por distancia</div><div class="money" id="distancePrice">$300</div>
+<div class="muted" style="margin-top:8px">Maniobras y artículos</div><div class="money" id="handlingPrice">$0</div>
+<div class="muted" style="margin-top:8px">Total sugerido</div><div class="total" id="quoteTotal">$300</div>
+<div class="muted" id="costDetail"></div>
+<div class="actions"><button class="primary" id="saveJob">Guardar servicio</button></div>
+</div>
+</section>
+
+<section id="catalog">
+<div class="card">
+<h2>Catálogo de artículos</h2>
+<p class="muted">Puedes ajustar los recargos sugeridos o crear artículos propios. El nivel es una referencia: puedes cambiar el importe para cada cotización.</p>
+<div id="catalogList"></div>
+</div>
+<div class="card">
+<h2 id="formTitle">Agregar artículo personalizado</h2>
+<div class="grid">
+<div><label>Nombre del artículo</label><input id="newName" placeholder="Ej. Vitrina de cristal"></div>
+<div><label>Nivel de maniobra</label><select id="newLevel"><option value="0">Nivel 1 · Sencillo</option><option value="75">Nivel 2 · Moderado</option><option value="150">Nivel 3 · Exigente</option><option value="250">Nivel 4 · Especial</option></select></div>
+</div>
+<div class="actions"><button class="yellow" id="saveCatalogItem">Guardar artículo</button><button class="ghost" id="cancelEdit" style="display:none">Cancelar</button></div>
+</div>
+</section>
+
+<section id="history">
+<div class="card"><h2>Servicios registrados</h2><div id="historyList" class="muted">Aún no hay servicios guardados.</div></div>
+<div class="card"><h2>Respaldo</h2><p class="muted">Exporta tus datos para conservar una copia. El respaldo se guarda en un archivo JSON.</p><div class="actions"><button class="primary" id="exportData">Exportar respaldo</button><label class="ghost" style="display:inline-block">Importar respaldo<input id="importData" type="file" accept="application/json" style="display:none"></label></div></div>
+</section>
+
+<section id="settings">
+<div class="card">
+<h2>Tarifas y costos internos</h2>
+<div class="grid">
+<div><label>Tarifa mínima ($)</label><input id="minFare" type="number" value="300"></div>
+<div><label>Bloque de distancia (km)</label><input id="band" type="number" value="5"></div>
+<div><label>Aumento por bloque ($)</label><input id="step" type="number" value="50"></div>
+<div><label>Combustible ($/litro)</label><input id="fuel" type="number" step=".1" value="23"></div>
+<div><label>Rendimiento (km/l)</label><input id="eff" type="number" step=".1" value="7"></div>
+<div><label>Reserva de desgaste ($/km)</label><input id="wear" type="number" step=".1" value="2"></div>
+<div><label>Recargo por parada adicional ($)</label><input id="stopFee" type="number" value="75"></div>
+</div>
+<div class="actions"><button class="yellow" id="saveSettings">Guardar ajustes</button></div>
+<p class="muted">Los costos son estimaciones internas. No equivalen a utilidad neta ni sustituyen el registro de gastos reales.</p>
+</div>
+<div class="card" id="pwaCard">
+<h2>Aplicación</h2>
+<div class="pwaRow"><span>Versión</span><b id="pwaVersion">…</b></div>
+<div class="pwaRow"><span>Sin conexión</span><b id="pwaOffline">Comprobando…</b></div>
+<div class="pwaRow"><span>Conexión actual</span><b id="pwaNet">…</b></div>
+<div class="pwaRow"><span>Instalación</span><b id="pwaInstall">Comprobando…</b></div>
+<div class="pwaRow"><span>Datos en el teléfono</span><b id="pwaStorage">Comprobando…</b></div>
+<p class="muted" id="pwaHelp" hidden>Para instalar: en Chrome toca el menú ⋮ y elige «Instalar aplicación» (o «Añadir a pantalla principal»).</p>
+<div class="actions">
+<button class="yellow" id="btnInstall" hidden>Instalar aplicación</button>
+<button class="ghost" id="btnCheckUpdate">Buscar actualización</button>
+</div>
+<p class="muted" id="pwaMsg"></p>
+</div>
+<div class="card" id="protCard">
+<h2>Protección de datos</h2>
+<div class="pwaRow"><span>Estado</span><b id="protState">…</b></div>
+<div class="pwaRow"><span>Versión de datos</span><b id="protSchema">…</b></div>
+<div class="pwaRow"><span>Registros</span><b id="protCounts">…</b></div>
+<div class="pwaRow"><span>Último guardado</span><b id="protSaved">…</b></div>
+<div class="pwaRow"><span>Almacenamiento usado</span><b id="protUsage">…</b></div>
+<p class="muted" id="protReason" hidden></p>
+<div class="actions">
+<button class="yellow tap" id="protVerify">Verificar datos</button>
+<button class="ghost tap" id="protRewrite" hidden>Guardar de nuevo lo que veo en pantalla</button>
+<button class="ghost danger tap" id="protFresh" hidden>Empezar con datos nuevos</button>
+</div>
+<p class="muted" id="protMsg"></p>
+<h3 style="margin-top:14px">Copias de seguridad automáticas</h3>
+<div id="protCopies"></div>
+<p class="muted">Se guardan solas dentro de este teléfono. No sustituyen un respaldo exportado: guarda también uno en Servicios &gt; Exportar respaldo.</p>
+</div>
+</section>
+</main>
+<div id="toasts" aria-live="polite"></div>
+<div id="updateBar" hidden role="status">
+<span><b>Hay una versión nueva.</b> Guarda el servicio que estés capturando antes de actualizar.</span>
+<button class="yellow" id="btnUpdateNow">Actualizar ahora</button>
+<button class="ghost" id="btnUpdateLater" style="color:#111">Después</button>
+</div>
+<script src="app.js"></script>
+</body></html>
