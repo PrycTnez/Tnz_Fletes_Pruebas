@@ -1,6 +1,6 @@
-/* TNZ FLETES v2.2.1 · app.js
-   Fase 2 · Bloque 1: blindaje de datos. La lógica de cotización, catálogo y servicios
-   es la de v2.1.0; solo cambió CÓMO se guardan los datos. */
+/* TNZ FLETES v2.3.0-rc1 · app.js
+   Correcciones de catálogo y cotización, protección de arranque y respaldos seguros.
+   Mantiene las tarifas y la lógica comercial del proyecto. */
 const defaults={
  settings:{minFare:300,band:5,step:50,fuel:23,eff:7,wear:2,stopFee:75},
  catalog:[
@@ -71,7 +71,10 @@ const Store=(function(){
   if(!Array.isArray(d.catalog))e.push('Falta el catálogo.');
   if(!Array.isArray(d.jobs))e.push('Faltan los servicios.');
   if(e.length)return{ok:false,err:e,warn:w};
-  d.catalog.forEach((x,i)=>{if(!isObj(x))e.push('El artículo '+(i+1)+' no es válido.')});
+  const settingRules={minFare:[0,1000000],band:[0.01,100000],step:[0,1000000],fuel:[0,1000],eff:[0.01,1000],wear:[0,100000],stopFee:[0,1000000]};
+  Object.entries(settingRules).forEach(([k,[min,max]])=>{const v=d.settings[k];if(typeof v!=='number'||!Number.isFinite(v)||v<min||v>max)e.push('El ajuste '+k+' no es válido.')});
+  d.catalog.forEach((x,i)=>{if(!isObj(x)){e.push('El artículo '+(i+1)+' no es válido.');return}if(typeof x.id!=='string'||!x.id.trim()||typeof x.name!=='string'||!x.name.trim()||typeof x.fee!=='number'||!Number.isFinite(x.fee)||x.fee<0||!Number.isInteger(x.level)||x.level<1||x.level>4)e.push('El artículo '+(i+1)+' tiene datos inválidos.')});
+  const catIds=d.catalog.filter(x=>isObj(x)&&typeof x.id==='string').map(x=>x.id);if(catIds.length!==new Set(catIds).size)e.push('Hay identificadores de artículos repetidos.')
   d.jobs.forEach((x,i)=>{if(!isObj(x))e.push('El servicio '+(i+1)+' no es válido.')});
   if(e.length)return{ok:false,err:e,warn:w};
   const sinItems=d.jobs.filter(j=>!Array.isArray(j.items)).length;
@@ -278,16 +281,51 @@ const Store=(function(){
   if(!LS)return fail('protegido',MSG['sin-almacenamiento']);
   return withLock(()=>{
    const cur=get(K_MAIN), ev=evaluateMain(cur);
+   if(ev.status==='futura')return fail('protegido','Los datos actuales pertenecen a una versión más nueva. No se reemplazaron.');
    if(cur!=null&&ev.status!=='ok'&&ev.status!=='antigua'){
     try{putBackup('danado',cur)}catch(e){return fail('sin-espacio','No hay espacio para apartar una copia de los datos actuales (dañados). No se cambió nada. Libera espacio y reintenta.')}
+   }else if(cur!=null&&ev.status==='ok'){
+    try{putBackup('preimport',cur)}catch(e){return fail('sin-espacio','No se pudo crear el respaldo permanente antes de restaurar. No se cambió nada.')}
+   }else if(cur!=null&&ev.status==='antigua'){
+    try{putBackup('premigracion',cur)}catch(e){return fail('sin-espacio','No se pudo apartar la versión anterior antes de restaurar. No se cambió nada.')}
    }
    const v=validate(newData); if(!v.ok)return fail('invalido');
    const rev=Math.max(state.rev,ev.env?ev.env.rev:0)+1, next=mkEnv(clone(newData),rev), raw=JSON.stringify(next);
    const rotate=(ev.status==='ok')?cur:null;
-   try{writeMain(raw,rotate)}catch(e){return fail(e.code==='sin-espacio'?'sin-espacio':e.code==='verificacion'?'verificacion':'guardado')}
+   let w;try{w=writeMain(raw,rotate)}catch(e){return fail(e.code==='sin-espacio'?'sin-espacio':e.code==='verificacion'?'verificacion':'guardado')}
    adopt(next,raw);state.mode='ok';state.reason=null;state.placeholder=false;state.warnings=v.warn;
    emit('modo');
-   return ok({data:next.data});
+   return ok({data:next.data,prevOk:w.prevOk});
+  }).catch(e=>fail(e&&e.code==='bloqueo-no-disponible'?'bloqueo-no-disponible':'guardado'));
+ }
+ async function createManualBackup(){
+  if(!LS)return fail('protegido',MSG['sin-almacenamiento']);
+  if(state.mode!=='ok')return fail('protegido');
+  return withLock(()=>{
+   const raw=get(K_MAIN),ev=evaluateMain(raw);
+   if(ev.status!=='ok')return fail('protegido','No se pudo verificar la copia actual; no se creó el respaldo manual.');
+   const key=putBackup('manual',raw);
+   return ok({id:key,raw,createdAt:ev.env.savedAt});
+  }).catch(e=>fail(e&&e.code==='bloqueo-no-disponible'?'bloqueo-no-disponible':'guardado'));
+ }
+ async function importData(newData){
+  if(!LS)return fail('protegido',MSG['sin-almacenamiento']);
+  const v=validate(newData);if(!v.ok)return fail('invalido','El respaldo no pasó la validación. No se modificó nada.');
+  return withLock(()=>{
+   const oldRaw=get(K_MAIN),ev=evaluateMain(oldRaw);
+   if(ev.status==='futura')return fail('protegido','Los datos actuales pertenecen a una versión más nueva. No se importó ni reemplazó nada.');
+   if(ev.status==='antigua')return fail('protegido','Los datos actuales necesitan actualizarse. Cierra y vuelve a abrir la app antes de importar.');
+   let backupId=null;
+   if(ev.status==='ok'){
+    try{backupId=putBackup('preimport',oldRaw)}catch(e){return fail(e.code==='sin-espacio'?'sin-espacio':'guardado','No se pudo crear el respaldo permanente previo. No se importó nada.');}
+   }else if(oldRaw!=null){
+    try{backupId=putBackup('danado',oldRaw)}catch(e){return fail(e.code==='sin-espacio'?'sin-espacio':'guardado','No se pudo apartar la información actual dañada. No se importó nada.');}
+   }
+   const rev=Math.max(state.rev,ev.env?ev.env.rev:0)+1,next=mkEnv(clone(newData),rev),raw=JSON.stringify(next);
+   const rotate=ev.status==='ok'?oldRaw:null;
+   let w;try{w=writeMain(raw,rotate)}catch(e){return fail(e.code==='sin-espacio'?'sin-espacio':e.code==='verificacion'?'verificacion':'guardado','No se pudo verificar la importación. No se cambió la información vigente.');}
+   adopt(next,raw);state.mode='ok';state.reason=null;state.placeholder=false;state.warnings=v.warn;emit('modo');
+   return ok({data:next.data,backupId,prevOk:w.prevOk});
   }).catch(e=>fail(e&&e.code==='bloqueo-no-disponible'?'bloqueo-no-disponible':'guardado'));
  }
  async function restoreCopy(id){
@@ -298,12 +336,13 @@ const Store=(function(){
  function rawOf(id){
   if(!LS)return null;
   if(id==='prev')return get(K_PREV);
+  if(id==='current')return get(K_MAIN);
   if(id.indexOf(P_BK)!==0)return null;
   return get(id);
  }
  function deleteCopy(id){
   if(!LS||id.indexOf(P_BK)!==0)return false;
-  if(!/^tnzfletes:respaldo:(danado|deriva):/.test(id))return false;
+  if(!/^tnzfletes:respaldo:(danado|deriva|manual|preimport):/.test(id))return false;
   try{LS.removeItem(id);return true}catch(e){return false}
  }
 
@@ -342,7 +381,7 @@ const Store=(function(){
   if(prev!=null){const d=describe(prev);out.push(Object.assign({id:'prev',kind:'prev',createdAt:d.savedAt,deletable:false},d))}
   backupKeys().forEach(k=>{
    const m=k.slice(P_BK.length).split(':'), kind=m[0], ts=+m[1]||0, raw=get(k), d=describe(raw);
-   out.push(Object.assign({id:k,kind,createdAt:ts?new Date(ts).toISOString():d.savedAt,deletable:kind==='danado'||kind==='deriva',size:raw?raw.length:0},d));
+   out.push(Object.assign({id:k,kind,createdAt:ts?new Date(ts).toISOString():d.savedAt,deletable:kind==='danado'||kind==='deriva'||kind==='manual'||kind==='preimport',size:raw?raw.length:0},d));
   });
   return out.sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt)));
  }
@@ -371,9 +410,9 @@ const Store=(function(){
   if(prev!=null){const d=describe(prev);add(d.valid,d.valid?'La copia previa es legible ('+d.jobs+' servicio(s)).':'La copia previa no se puede leer.')}
   return r;
  }
- const status=()=>Object.assign({},state,{schema:SCHEMA,message:state.reason?MSG[state.reason]:null});
+ const status=()=>Object.assign({},state,{schema:SCHEMA,lockAvailable:typeof navigator!=='undefined'&&!!(navigator.locks&&navigator.locks.request),message:state.reason?MSG[state.reason]:null});
 
- return{init,commit,refresh,recover,restoreCopy,rawOf,deleteCopy,copies,usage,verify,status,MSG,
+ return{init,commit,refresh,recover,restoreCopy,createManualBackup,importData,rawOf,deleteCopy,copies,usage,verify,status,MSG,
   onChange:f=>listeners.push(f),
   _internals:{K_MAIN,K_PREV,K_META,K_LEGACY,P_BK,MIGRATIONS,SCHEMA}};
 })();
@@ -387,7 +426,7 @@ function fare(km){let s=data.settings;return Math.max(s.minFare,s.minFare+Math.m
 function costs(){let km=(+$('loaded').value||0)*(+$('trips').value||1)+(+$('empty').value||0);let s=data.settings;return km*((s.fuel/s.eff)+s.wear)}
  function fillSelect(){
   const sel=$('itemSelect'),cur=sel.value;sel.replaceChildren();
-  data.catalog.forEach(x=>{const opt=document.createElement('option');opt.value=String(x.id);opt.textContent=String(x.name)+' · '+money(x.fee);sel.appendChild(opt)});
+  (Array.isArray(data.catalog)?data.catalog:[]).forEach(x=>{if(!x||typeof x!=='object')return;const opt=document.createElement('option');opt.value=String(x.id??'');opt.textContent=String(x.name??'Artículo')+' · '+money(Number(x.fee)||0);sel.appendChild(opt)});
   if(cur&&data.catalog.some(x=>String(x.id)===cur))sel.value=cur;
  }
  function renderQuoteItems(){
@@ -396,6 +435,7 @@ function costs(){let km=(+$('loaded').value||0)*(+$('trips').value||1)+(+$('empt
   quoteItems.forEach((x,i)=>{const row=document.createElement('div');row.className='item';const left=document.createElement('div'),name=document.createElement('b'),detail=document.createElement('div');name.textContent=String(x.qty)+' × '+String(x.name);detail.className='muted';detail.textContent='Nivel '+String(x.level)+' · '+money(x.fee)+' c/u';left.append(name,detail);const right=document.createElement('div'),sum=document.createElement('b'),btn=document.createElement('button');sum.textContent=money(x.qty*x.fee);btn.className='ghost danger';btn.textContent='Quitar';btn.addEventListener('click',()=>removeQuoteItem(i));right.append(sum,btn);row.append(left,right);root.appendChild(row)});
   calculate();
  }
+function removeQuoteItem(index){if(index<0||index>=quoteItems.length)return;quoteItems.splice(index,1);renderQuoteItems()}
 function calculate(){
  let km=+$('loaded').value||0, base=fare(km), handling=quoteItems.reduce((a,x)=>a+x.qty*x.fee,0), stops=(+$('stops').value||0)*data.settings.stopFee;
  let total=Math.max(0,base+handling+stops+(+$('other').value||0)-(+$('discount').value||0));
@@ -403,32 +443,35 @@ function calculate(){
  $('costDetail').textContent='Costo operativo estimado: '+money(costs())+' · Considera kilómetros vacíos y viajes. No incluye impuestos ni pago por tu trabajo.';
  return {base,handling,stops,total,cost:costs()};
 }
-$('addItem').onclick=()=>{let item=data.catalog.find(x=>x.id===$('itemSelect').value);if(!item)return;let qty=Math.max(1,+$('itemQty').value||1);quoteItems.push({...item,qty});renderQuoteItems()};
-$('newCustomFromQuote').onclick=()=>{document.querySelector('[data-tab="catalog"]').click();$('newName').focus()};
+$('addItem').onclick=()=>{let item=data.catalog.find(x=>x&&x.id===$('itemSelect').value);if(!item)return;let qty=Math.max(1,+$('itemQty').value||1);quoteItems.push({...item,qty});renderQuoteItems()};
+$('newCustomFromQuote').onclick=()=>{document.querySelector('[data-tab="catalog"]').click();cancelEditUI();$('newName').focus()};
 $('saveCatalogItem').onclick=async()=>{
-  let name=$('newName').value.trim(), fee=+$('newLevel').value, level=fee===0?1:fee===75?2:fee===150?3:4;
+  let name=$('newName').value.trim(),fee=Number($('newFee').value),level=Number($('newLevel').value);
   if(!name){notify('Escribe el nombre del artículo.','warn');return}
-  const id=editingId, snap=editSnapshot;
+  if(!Number.isFinite(fee)||fee<0||!Number.isInteger(level)||level<1||level>4){notify('Revisa el recargo y el nivel del artículo.','warn');return}
+  const id=editingId,snap=editSnapshot,base=snap?JSON.parse(snap):null;
   const r=await Store.commit(d=>{
-    if(id){let x=d.catalog.find(x=>x.id===id);if(x){x.name=name;x.fee=fee;x.level=level}}
-    else d.catalog.push({id:'custom_'+Date.now(),name,fee,level});
-  }, id?{conflict:d=>{
-    const x=d.catalog.find(x=>x.id===id);
+    if(id){let x=d.catalog.find(x=>x&&x.id===id);if(!x)return {abort:'El artículo ya no existe. No se guardó.'};
+      if(name!==base.name)x.name=name;
+      if(fee!==base.fee)x.fee=fee;
+      if(level!==base.level)x.level=level;
+    }else d.catalog.push({id:'custom_'+Date.now(),name,fee,level});
+  },id?{conflict:d=>{
+    const x=d.catalog.find(x=>x&&x.id===id);
     if(!x)return 'Este artículo fue eliminado desde otra ventana. No se guardó tu cambio.';
-    if(snap!==null&&JSON.stringify(x)!==snap)return 'Este artículo cambió en otra ventana mientras lo editabas. No se guardó tu cambio. Revisa los datos actuales y vuelve a tocar «Guardar artículo» si aún quieres reemplazarlos.';
-    return null}}:undefined);
+    if(snap!==null&&JSON.stringify(x)!==snap)return 'Este artículo cambió en otra ventana mientras lo editabas. No se guardó tu cambio. Revisa los datos actuales y vuelve a editarlo.';
+    return null;
+  }}:undefined);
   if(!r.ok){if(r.code==='conflicto')syncEditAfterConflict();notifyFail(r);return}
-  data=r.data;
-  editingId=null;editSnapshot=null;$('newName').value='';$('formTitle').textContent='Agregar artículo personalizado';$('cancelEdit').style.display='none';renderCatalog();fillSelect();
-  notify('Artículo guardado.');
+  data=r.data;cancelEditUI();$('newFee').value='0';$('newLevel').value='1';renderCatalog();fillSelect();notify('Artículo guardado.');
 };
 function renderCatalog(){
  const root=$('catalogList');root.replaceChildren();
- data.catalog.forEach(x=>{const row=document.createElement('div');row.className='item';const left=document.createElement('div'),name=document.createElement('b'),detail=document.createElement('div');name.textContent=String(x.name);detail.className='muted';detail.textContent='Nivel '+String(x.level)+' · Recargo sugerido '+money(x.fee);left.append(name,detail);const right=document.createElement('div'),edit=document.createElement('button'),del=document.createElement('button');edit.className='ghost';edit.textContent='Editar';edit.addEventListener('click',()=>editItem(x.id));del.className='ghost danger';del.textContent='×';del.addEventListener('click',()=>deleteItem(x.id));right.append(edit,del);row.append(left,right);root.appendChild(row)});
+ (Array.isArray(data.catalog)?data.catalog:[]).forEach(x=>{if(!x||typeof x!=='object')return;const row=document.createElement('div');row.className='item';const left=document.createElement('div'),name=document.createElement('b'),detail=document.createElement('div');name.textContent=String(x.name??'Artículo');detail.className='muted';detail.textContent='Nivel '+String(x.level??'—')+' · Recargo sugerido '+money(Number(x.fee)||0);left.append(name,detail);const right=document.createElement('div'),edit=document.createElement('button'),del=document.createElement('button');edit.className='ghost';edit.textContent='Editar';edit.addEventListener('click',()=>editItem(x.id));del.className='ghost danger';del.textContent='×';del.addEventListener('click',()=>deleteItem(x.id));right.append(edit,del);row.append(left,right);root.appendChild(row)});
 }
-function editItem(id){let x=data.catalog.find(x=>x.id===id);if(!x)return;editingId=id;editSnapshot=JSON.stringify(x);$('newName').value=x.name;$('newLevel').value=x.fee;$('formTitle').textContent='Editar artículo';$('cancelEdit').style.display='inline-block';window.scrollTo(0,document.body.scrollHeight)}
+function editItem(id){let x=data.catalog.find(x=>x&&x.id===id);if(!x)return;editingId=id;editSnapshot=JSON.stringify(x);$('newName').value=x.name;$('newLevel').value=String(Number.isInteger(x.level)&&x.level>=1&&x.level<=4?x.level:1);$('newFee').value=String(Number.isFinite(Number(x.fee))&&Number(x.fee)>=0?Number(x.fee):0);$('formTitle').textContent='Editar artículo';$('cancelEdit').style.display='inline-block';window.scrollTo(0,document.body.scrollHeight)}
 async function deleteItem(id){if(!confirm('¿Eliminar este artículo del catálogo?'))return;const r=await Store.commit(d=>{d.catalog=d.catalog.filter(x=>x.id!==id)});if(!r.ok){notifyFail(r);return}data=r.data;renderCatalog();fillSelect();notify('Artículo eliminado.')}
-$('cancelEdit').onclick=()=>{editingId=null;editSnapshot=null;$('newName').value='';$('formTitle').textContent='Agregar artículo personalizado';$('cancelEdit').style.display='none'};
+$('cancelEdit').onclick=()=>{cancelEditUI();$('newFee').value='0';$('newLevel').value='1'};
 $('saveJob').onclick=async()=>{
  let c=calculate(), job={id:Date.now(),date:new Date().toLocaleString('es-MX'),loaded:+$('loaded').value||0,empty:+$('empty').value||0,trips:+$('trips').value||1,items:quoteItems.map(x=>({...x})),total:c.total,base:c.base,handling:c.handling+ c.stops,cost:c.cost,other:+$('other').value||0,discount:+$('discount').value||0};
   $('saveJob').disabled=true;
@@ -441,8 +484,15 @@ $('saveJob').onclick=async()=>{
   }finally{$('saveJob').disabled=false}
 };
 function renderHistory(){
- const root=$('historyList');root.replaceChildren();if(!data.jobs.length){root.textContent='Aún no hay servicios guardados.';return}
- data.jobs.forEach(j=>{const row=document.createElement('div');row.className='item';const left=document.createElement('div'),date=document.createElement('b'),detail=document.createElement('div'),cost=document.createElement('div'),total=document.createElement('div');date.textContent=String(j.date);detail.className='muted';detail.textContent=String(j.loaded)+' km con carga · '+String(j.trips)+' viaje(s) · '+String((j.items||[]).reduce((a,x)=>a+(Number(x.qty)||0),0))+' artículo(s)';cost.className='muted';cost.textContent='Costo estimado '+money(j.cost)+' · Diferencia antes de otros gastos '+money(j.total-j.cost);left.append(date,detail,cost);total.className='money';total.textContent=money(j.total);row.append(left,total);root.appendChild(row)});
+ const root=$('historyList');root.replaceChildren();if(!Array.isArray(data.jobs)||!data.jobs.length){root.textContent='Aún no hay servicios guardados.';return}
+ data.jobs.forEach((j,index)=>{try{
+  if(!j||typeof j!=='object'){const errRow=document.createElement('div');errRow.className='item';errRow.textContent='Servicio '+(index+1)+' · registro incompleto (se conserva en los datos)';root.appendChild(errRow);return}
+  const safeItems=Array.isArray(j.items)?j.items.filter(x=>x&&typeof x==='object'):[];
+  const qty=safeItems.reduce((a,x)=>a+(Number.isFinite(Number(x.qty))?Number(x.qty):0),0);
+  const total=Number.isFinite(Number(j.total))?Number(j.total):0,costVal=Number.isFinite(Number(j.cost))?Number(j.cost):0;
+  const row=document.createElement('div');row.className='item';const left=document.createElement('div'),date=document.createElement('b'),detail=document.createElement('div'),cost=document.createElement('div'),totalEl=document.createElement('div');
+  date.textContent=String(j.date??'Fecha no disponible');detail.className='muted';detail.textContent=String(j.loaded??'—')+' km con carga · '+String(j.trips??'—')+' viaje(s) · '+String(qty)+' artículo(s)';cost.className='muted';cost.textContent='Costo estimado '+money(costVal)+' · Diferencia antes de otros gastos '+money(total-costVal);left.append(date,detail,cost);totalEl.className='money';totalEl.textContent=money(total);row.append(left,totalEl);root.appendChild(row);
+ }catch(err){const row=document.createElement('div');row.className='item muted';row.textContent='Servicio '+(index+1)+' · no se pudo mostrar completamente; los datos no se eliminaron.';root.appendChild(row)}});
 }
 function loadSettings(){for(let k of Object.keys(data.settings))if($(k))$(k).value=data.settings[k];settingsDirty=false}
 $('saveSettings').onclick=async()=>{
@@ -457,12 +507,59 @@ $('saveSettings').onclick=async()=>{
 };
 ['loaded','empty','trips','stops','other','discount'].forEach(id=>$(id).addEventListener('input',calculate));
 $('exportData').onclick=()=>{if(Store.status().placeholder){notify('Modo protegido: no se exporta para no confundir valores de fábrica con tus datos. Descarga las copias desde Ajustes > Protección de datos.','error');return}let blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='TNZ_FLETES_respaldo.json';a.click();URL.revokeObjectURL(a.href)};
-$('importData').onchange=async e=>{try{let x=JSON.parse(await e.target.files[0].text());if(!x.settings||!x.catalog||!x.jobs)throw 0;
-  const r=await Store.commit(d=>{d.settings=(x.settings&&typeof x.settings==='object'&&!Array.isArray(x.settings))?Object.assign({},defaults.settings,x.settings):x.settings;d.catalog=x.catalog;d.jobs=x.jobs});
-  if(!r.ok){notify('No se pudo importar el respaldo. '+r.message,'error');return}
-  data=r.data;fillSelect();renderCatalog();renderHistory();loadSettings();notify('Respaldo importado. Tus datos anteriores quedaron como «copia previa» (Ajustes > Protección de datos) por si quieres deshacerlo.')}catch(err){notify('No se pudo importar el respaldo.','error')}};
+async function makeVerifiedExport(d,createdAt){
+ const serialized=JSON.stringify(d),digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(serialized)),hash=[...new Uint8Array(digest)].map(b=>b.toString(16).padStart(2,'0')).join('');
+ return {app:'TNZ_FLETES_BACKUP',backupVersion:1,createdAt:createdAt||new Date().toISOString(),counts:{services:d.jobs.length,articles:d.catalog.length},integrity:{algorithm:'SHA-256',hash},data:d};
+}
+$('exportVerified').onclick=async()=>{if(Store.status().placeholder){notify('Modo protegido: no se exportan valores de fábrica como si fueran tus datos. Descarga las copias desde Ajustes > Protección de datos.','error');return}try{if(!crypto.subtle)throw new Error('SHA-256 no disponible en este navegador.');const out=await makeVerifiedExport(data,Store.status().savedAt);downloadText('TNZ_FLETES_respaldo_verificado_'+new Date().toISOString().slice(0,10)+'.json',JSON.stringify(out,null,2));notify('Respaldo verificado descargado.')}catch(err){notify('No se pudo crear la huella de integridad. Usa «Exportar respaldo compatible».','warn')}};
+let pendingImport=null;
+async function validateImportFile(parsed){
+ let verifiedMeta=null;
+ if(parsed&&parsed.app==='TNZ_FLETES_BACKUP'){
+  if(parsed.backupVersion!==1||!parsed.data||typeof parsed.data!=='object')throw new Error('Formato de respaldo verificado no compatible.');
+  if(parsed.integrity&&parsed.integrity.algorithm==='SHA-256'&&typeof parsed.integrity.hash==='string'){
+   if(!crypto.subtle)throw new Error('Este navegador no permite verificar SHA-256. Abre el respaldo en un navegador actualizado.');
+   const bytes=new TextEncoder().encode(JSON.stringify(parsed.data)),digest=await crypto.subtle.digest('SHA-256',bytes),hex=[...new Uint8Array(digest)].map(b=>b.toString(16).padStart(2,'0')).join('');
+   if(hex!==parsed.integrity.hash)throw new Error('La huella de integridad no coincide. El archivo pudo alterarse o dañarse.');
+  }else throw new Error('El respaldo verificado no contiene una huella SHA-256 válida.');
+  verifiedMeta=parsed;
+ }
+ const env=parsed&&parsed.app==='TNZ_FLETES'&&parsed.data&&typeof parsed.data==='object'?parsed:null;
+ if(env&&(!Number.isInteger(env.schema)||env.schema>1||!Number.isInteger(env.rev)))throw new Error('Versión del respaldo no compatible.');
+ let rawData=verifiedMeta?verifiedMeta.data:(env?env.data:parsed);
+ if(!rawData||typeof rawData!=='object'||Array.isArray(rawData))throw new Error('El archivo no contiene un respaldo válido.');
+ if(!rawData.settings||typeof rawData.settings!=='object'||Array.isArray(rawData.settings))throw new Error('El respaldo no contiene ajustes válidos.');
+ const settings=Object.assign({},defaults.settings,rawData.settings);
+ const numericRules={minFare:[0,1000000],band:[0.01,100000],step:[0,1000000],fuel:[0,1000],eff:[0.01,1000],wear:[0,100000],stopFee:[0,1000000]};
+ for(const [k,[min,max]] of Object.entries(numericRules)){const v=settings[k];if(typeof v!=='number'||!Number.isFinite(v)||v<min||v>max)throw new Error('Ajuste inválido: '+k+'.');}
+ if(!Array.isArray(rawData.catalog)||rawData.catalog.length>1000)throw new Error('El catálogo no es válido o es demasiado grande.');
+ const catalog=rawData.catalog.map((x,i)=>{if(!x||typeof x!=='object'||Array.isArray(x))throw new Error('Artículo '+(i+1)+' inválido.');if(typeof x.id!=='string'||!x.id.trim()||x.id.length>200||typeof x.name!=='string'||!x.name.trim()||x.name.length>500)throw new Error('Artículo '+(i+1)+' requiere ID y nombre válidos.');if(typeof x.fee!=='number'||!Number.isFinite(x.fee)||x.fee<0||x.fee>1000000||!Number.isInteger(x.level)||x.level<1||x.level>4)throw new Error('Recargo o nivel inválido en artículo '+(i+1)+'.');return {...x}});
+ if(new Set(catalog.map(x=>x.id)).size!==catalog.length)throw new Error('El catálogo contiene IDs repetidos.');
+ if(!Array.isArray(rawData.jobs)||rawData.jobs.length>10000)throw new Error('El historial no es válido o es demasiado grande.');
+ const jobs=rawData.jobs.map((j,i)=>{if(!j||typeof j!=='object'||Array.isArray(j))throw new Error('Servicio '+(i+1)+' inválido.');for(const k of ['loaded','empty','trips']){if(typeof j[k]!=='number'||!Number.isFinite(j[k])||j[k]<0||(k==='trips'&&j[k]<1))throw new Error('Dato inválido en servicio '+(i+1)+': '+k+'.')}if(j.items===undefined)j.items=[];if(!Array.isArray(j.items))throw new Error('El servicio '+(i+1)+' tiene una lista de artículos inválida.');if(j.items.length>1000)throw new Error('Demasiados artículos en servicio '+(i+1)+'.');j.items.forEach((x,n)=>{if(!x||typeof x!=='object'||Array.isArray(x)||typeof x.name!=='string'||typeof x.qty!=='number'||!Number.isFinite(x.qty)||!Number.isInteger(x.qty)||x.qty<1||x.qty>10000||typeof x.fee!=='number'||!Number.isFinite(x.fee)||x.fee<0||!Number.isInteger(x.level)||x.level<1||x.level>4)throw new Error('Artículo inválido dentro del servicio '+(i+1)+', posición '+(n+1)+'.')});for(const k of ['total','base','handling','cost','other','discount'])if(k in j&&(!Number.isFinite(j[k])||typeof j[k]!=='number'))throw new Error('Importe inválido en servicio '+(i+1)+': '+k+'.');return {...j,items:j.items.map(x=>({...x}))}});
+ if(verifiedMeta&&verifiedMeta.counts&&(verifiedMeta.counts.services!==jobs.length||verifiedMeta.counts.articles!==catalog.length))throw new Error('Los conteos del respaldo no coinciden con el contenido.');
+ return {data:{settings,catalog,jobs},meta:{savedAt:verifiedMeta?verifiedMeta.createdAt:(env?env.savedAt:null),rev:env?env.rev:null,counts:verifiedMeta?verifiedMeta.counts:null}};
+}
+$('importData').onchange=async e=>{
+ const file=e.target.files&&e.target.files[0];if(!file){pendingImport=null;$('importPreview').hidden=true;return}
+ pendingImport=null;$('importPreview').hidden=true;
+ try{
+  if(file.size>5*1024*1024)throw new Error('El archivo supera el límite de 5 MB.');
+  const parsed=JSON.parse(await file.text()),checked=await validateImportFile(parsed);pendingImport=checked.data;
+  const saved=checked.meta.savedAt?fmtDate(checked.meta.savedAt):'Fecha no incluida (respaldo antiguo)';
+  $('importPreviewText').textContent='Archivo: '+file.name+' · Fecha: '+saved+' · '+pl(pendingImport.jobs.length,'servicio','servicios')+' · '+pl(pendingImport.catalog.length,'artículo','artículos')+'. Esta importación REEMPLAZARÁ los datos actuales. Antes se guardará un respaldo permanente de lo que tienes ahora.';
+  $('importPreview').hidden=false;
+ }catch(err){notify('No se pudo validar el respaldo: '+(err.message||'archivo inválido')+' No se modificó ningún dato.','error');e.target.value='';pendingImport=null}
+};
+$('cancelImport').onclick=()=>{pendingImport=null;$('importPreview').hidden=true;$('importData').value='';notify('Importación cancelada. Tus datos no cambiaron.')};
+$('confirmImport').onclick=async()=>{
+ if(!pendingImport)return;
+ if(!confirm('¿Importar y reemplazar todos tus datos con el respaldo seleccionado? Se creará una copia permanente de los datos actuales antes de reemplazarlos.'))return;
+ $('confirmImport').disabled=true;
+ try{const r=await Store.importData(pendingImport);if(!r.ok){notifyFail(r);return}data=r.data;try{fillSelect()}catch(e){console.error('Selector catálogo',e)}try{renderCatalog()}catch(e){console.error('Catálogo',e)}try{renderHistory()}catch(e){console.error('Historial',e)}try{loadSettings()}catch(e){console.error('Ajustes',e)}try{renderQuoteItems()}catch(e){console.error('Cotización',e)}renderProtection();notify('Respaldo importado. Se creó una copia permanente previa en Protección de datos.');if(!r.prevOk)notify('La importación se completó, pero la copia previa de un paso no pudo actualizarse. La copia permanente anterior sí se conservó.','warn');pendingImport=null;$('importPreview').hidden=true;$('importData').value=''}finally{$('confirmImport').disabled=false}
+};
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{document.querySelectorAll('nav button').forEach(x=>x.classList.remove('active'));document.querySelectorAll('section').forEach(x=>x.classList.remove('active'));b.classList.add('active');$(b.dataset.tab).classList.add('active')});
-fillSelect();renderCatalog();renderHistory();loadSettings();renderQuoteItems();
+try{fillSelect()}catch(e){console.error('Selector catálogo',e)}try{renderCatalog()}catch(e){console.error('Catálogo',e)}try{renderHistory()}catch(e){console.error('Historial',e)}try{loadSettings()}catch(e){console.error('Ajustes',e)}try{renderQuoteItems()}catch(e){console.error('Cotización',e)}
 
 /* =====================================================================
    AVISOS, PROTECCIÓN DE DATOS Y SINCRONÍA ENTRE VENTANAS (Fase 2 · Bloque 1)
@@ -483,52 +580,52 @@ function notifyFail(r){notify(r.message,r.code==='conflicto'?'warn':'error')}
 const pl=(n,s,p)=>n+' '+(n===1?s:p);
 function fmtDate(iso){try{return iso?new Date(iso).toLocaleString('es-MX'):'—'}catch(e){return '—'}}
 function refreshAll(){fillSelect();renderCatalog();renderHistory();calculate();if(!settingsDirty)loadSettings();renderProtection()}
-function cancelEditUI(){editingId=null;editSnapshot=null;$('newName').value='';$('formTitle').textContent='Agregar artículo personalizado';$('cancelEdit').style.display='none'}
+function cancelEditUI(){editingId=null;editSnapshot=null;$('newName').value='';$('newFee').value='0';$('newLevel').value='1';$('formTitle').textContent='Agregar artículo personalizado';$('cancelEdit').style.display='none'}
 function syncEditAfterConflict(){
- const x=editingId&&data.catalog.find(x=>x.id===editingId);
+ const x=editingId&&data.catalog.find(x=>x&&x.id===editingId);
  if(!x)cancelEditUI(); else editSnapshot=JSON.stringify(x);
 }
 function afterExternalChange(){
  if(!editingId)return;
- const x=data.catalog.find(x=>x.id===editingId);
+ const x=data.catalog.find(x=>x&&x.id===editingId);
  if(!x){cancelEditUI();notify('El artículo que editabas fue eliminado desde otra ventana. Se canceló la edición.','warn')}
  else if(editSnapshot!==null&&JSON.stringify(x)!==editSnapshot)notify('El artículo que editas cambió en otra ventana. Al guardar se te pedirá confirmar.','warn');
 }
 
-const COPY_LABEL={prev:'Copia previa (antes del último cambio)',premigracion:'Copia original antes de migrar (v2.1.0)',danado:'Datos dañados apartados',deriva:'Cambios de una versión anterior'};
+const COPY_LABEL={prev:'Copia previa (antes del último cambio)',premigracion:'Copia original antes de migrar (v2.1.0)',danado:'Datos dañados apartados',deriva:'Cambios de una versión anterior',manual:'Respaldo manual',preimport:'Respaldo automático antes de importar'};
 function downloadText(name,text){
  const blob=new Blob([text],{type:'application/json'}),a=document.createElement('a');
  a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 }
 async function onRestoreCopy(c){
- if(!confirm('¿Restaurar esta copia?\n\nLos datos actuales pasarán a ser la «copia previa», así que podrás deshacerlo.'))return;
+ if(!confirm('¿Restaurar esta copia?\n\nSe creará un respaldo permanente de los datos actuales antes de reemplazarlos. También se intentará actualizar la copia previa.'))return;
  const r=await Store.restoreCopy(c.id);
  if(!r.ok){notifyFail(r);return}
- data=r.data;refreshAll();notify('Copia restaurada.');
+ data=r.data;refreshAll();notify('Copia restaurada.');if(!r.prevOk)notify('Se restauró, pero no se pudo actualizar la copia previa. El respaldo permanente previo sigue disponible en la lista.','warn');
 }
 function renderProtection(){
  if(!$('protCard'))return;
  const s=Store.status(), prot=s.mode!=='ok';
  // Banner superior (no bloquea la pantalla)
  const bn=$('protBanner');
- if(prot||s.drift){
+ if(prot||s.drift||!s.lockAvailable){
   bn.hidden=false;bn.className=prot?'err':'warn';
-  $('protBannerText').textContent=prot?('⚠ '+s.message):'Una versión anterior de la app guardó cambios después de actualizar. Se apartó una copia para que no se pierdan. Revísala en Ajustes > Protección de datos.';
+  $('protBannerText').textContent=prot?('⚠ '+s.message):(!s.lockAvailable?'⚠ Este navegador no ofrece Web Locks. Puedes cotizar, pero guardar y restaurar está desactivado para proteger tus datos.':'Una versión anterior de la app guardó cambios después de actualizar. Se apartó una copia para que no se pierdan. Revísala en Ajustes > Protección de datos.');
  }else bn.hidden=true;
  // Tarjeta
- $('protState').textContent=prot?'MODO PROTEGIDO':('Datos íntegros ✓'+(s.warnings.length?' ('+s.warnings.length+' aviso'+(s.warnings.length>1?'s':'')+')':''));
+ $('protState').textContent=prot?'MODO PROTEGIDO':(!s.lockAvailable?'Guardado desactivado · Web Locks no disponible':'Datos íntegros ✓'+(s.warnings.length?' ('+s.warnings.length+' aviso'+(s.warnings.length>1?'s':'')+')':''));
  $('protSchema').textContent='v'+s.schema+(s.rev?' · cambio #'+s.rev:'');
  $('protCounts').textContent=(prot&&s.placeholder)?'—':pl(data.jobs.length,'servicio','servicios')+' · '+pl(data.catalog.length,'artículo','artículos');
  $('protSaved').textContent=(prot&&s.placeholder)?'—':fmtDate(s.savedAt);
  const kb=Math.round(Store.usage().chars/1024);
  $('protUsage').textContent=kb+' KB de ≈5,120 KB'+(kb>3584?' · casi lleno':'');
- const pr=$('protReason');pr.hidden=!prot&&!s.drift;pr.textContent=prot?s.message:'Se apartó una copia de los cambios hechos por una versión anterior (ver lista).';
+ const pr=$('protReason');pr.hidden=!prot&&!s.drift&&s.lockAvailable;pr.textContent=prot?s.message:(!s.lockAvailable?'El guardado está desactivado porque no hay un bloqueo seguro entre ventanas. Usa un navegador actualizado para registrar servicios o restaurar copias.':'Se apartó una copia de los cambios hechos por una versión anterior (ver lista).');
  $('protRewrite').hidden=!(prot&&!s.placeholder);
  $('protFresh').hidden=!(prot&&(s.reason==='danado'||s.reason==='faltantes'));
  // Lista de copias (se construye con textContent: sin HTML de terceros)
  const box=$('protCopies');box.textContent='';
  const list=Store.copies();
- if(!list.length){const p=document.createElement('p');p.className='muted';p.textContent='Aún no hay copias. Se crean solas al guardar y antes de migrar.';box.appendChild(p)}
+ if(!list.length){const p=document.createElement('p');p.className='muted';p.textContent='Aún no hay copias. Se generan automáticamente antes de cambios, y también puedes crear respaldos manuales o descargar la copia actual.';box.appendChild(p)}
  list.forEach(c=>{
   const row=document.createElement('div');row.className='copy';
   const t=document.createElement('b');t.textContent=COPY_LABEL[c.kind]||c.kind;row.appendChild(t);
@@ -544,6 +641,8 @@ function renderProtection(){
 }
 document.querySelector('[data-tab="settings"]').addEventListener('click',()=>renderProtection());
 $('protBannerGo').onclick=()=>{document.querySelector('[data-tab="settings"]').click();$('protCard').scrollIntoView()};
+$('downloadCurrent').onclick=async()=>{const raw=Store.rawOf('current');if(!raw){notify('No hay una copia actual verificable para descargar.','warn');return}try{const env=JSON.parse(raw);if(!crypto.subtle)throw new Error('SHA-256 no disponible');const out=await makeVerifiedExport(env.data,env.savedAt);downloadText('TNZ_FLETES_copia_actual_'+new Date().toISOString().slice(0,10)+'.json',JSON.stringify(out,null,2));notify('Copia actual descargada con metadatos y huella.')}catch(err){downloadText('TNZ_FLETES_copia_actual_'+new Date().toISOString().slice(0,10)+'.json',raw);notify('Se descargó la copia actual en formato interno. No fue posible agregar la huella SHA-256.','warn')}};
+$('makeManualBackup').onclick=async()=>{const b=$('makeManualBackup');b.disabled=true;try{const r=await Store.createManualBackup();if(!r.ok){notifyFail(r);return}renderProtection();notify('Respaldo manual guardado. Puedes descargarlo o restaurarlo desde la lista.')}finally{b.disabled=false}};
 $('protVerify').onclick=()=>{
  const rep=Store.verify();
  $('protMsg').textContent=rep.map(x=>(x.ok?'✓ ':'✗ ')+x.text).join('\n');

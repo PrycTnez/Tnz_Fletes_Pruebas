@@ -46,3 +46,8 @@ header{position:relative}
 .copy{border-top:1px solid #eee;padding:10px 0}.copy:first-child{border-top:0}
 .copyActions{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
 #protMsg,#protReason{white-space:pre-line}
+
+/* 2.3.0-rc1: separación restaurada entre botones dentro de filas */
+.item > div:last-child{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#quoteItems .item > div:last-child{gap:8px}
+#importPreview{border-style:dashed}

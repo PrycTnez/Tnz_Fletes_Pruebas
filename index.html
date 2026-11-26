@@ -6,6 +6,7 @@
 <meta name="theme-color" content="#171717">
 <title>TNZ FLETES</title>
 <meta name="description" content="TNZ FLETES: cotizaciones, servicios y control de fletes locales.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" href="icon-192.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -70,7 +71,8 @@
 <h2 id="formTitle">Agregar artículo personalizado</h2>
 <div class="grid">
 <div><label>Nombre del artículo</label><input id="newName" placeholder="Ej. Vitrina de cristal"></div>
-<div><label>Nivel de maniobra</label><select id="newLevel"><option value="0">Nivel 1 · Sencillo</option><option value="75">Nivel 2 · Moderado</option><option value="150">Nivel 3 · Exigente</option><option value="250">Nivel 4 · Especial</option></select></div>
+<div><label>Nivel de maniobra</label><select id="newLevel"><option value="1">Nivel 1 · Sencillo</option><option value="2">Nivel 2 · Moderado</option><option value="3">Nivel 3 · Exigente</option><option value="4">Nivel 4 · Especial</option></select></div>
+<div><label>Recargo sugerido ($)</label><input id="newFee" type="number" min="0" step="1" value="0"></div>
 </div>
 <div class="actions"><button class="yellow" id="saveCatalogItem">Guardar artículo</button><button class="ghost" id="cancelEdit" style="display:none">Cancelar</button></div>
 </div>
@@ -78,7 +80,7 @@
 
 <section id="history">
 <div class="card"><h2>Servicios registrados</h2><div id="historyList" class="muted">Aún no hay servicios guardados.</div></div>
-<div class="card"><h2>Respaldo</h2><p class="muted">Exporta tus datos para conservar una copia. El respaldo se guarda en un archivo JSON.</p><div class="actions"><button class="primary" id="exportData">Exportar respaldo</button><label class="ghost" style="display:inline-block">Importar respaldo<input id="importData" type="file" accept="application/json" style="display:none"></label></div></div>
+<div class="card"><h2>Respaldo</h2><p class="muted">Exporta tus datos para conservar una copia. El respaldo se guarda en un archivo JSON.</p><div class="actions"><button class="primary" id="exportData">Exportar respaldo compatible</button><button class="yellow" id="exportVerified">Exportar respaldo verificado</button><label class="ghost" style="display:inline-block">Seleccionar respaldo para importar<input id="importData" type="file" accept="application/json,.json" style="display:none"></label></div><div id="importPreview" class="card" hidden style="margin-top:12px"><h3>Vista previa del respaldo</h3><p id="importPreviewText" class="muted"></p><div class="actions"><button class="yellow" id="confirmImport">Importar y reemplazar</button><button class="ghost" id="cancelImport">Cancelar</button></div></div></div>
 </section>
 
 <section id="settings">
@@ -124,7 +126,8 @@
 <button class="ghost danger tap" id="protFresh" hidden>Empezar con datos nuevos</button>
 </div>
 <p class="muted" id="protMsg"></p>
-<h3 style="margin-top:14px">Copias de seguridad automáticas</h3>
+<div class="actions"><button class="ghost tap" id="downloadCurrent">Descargar copia actual</button><button class="yellow tap" id="makeManualBackup">Guardar respaldo manual ahora</button></div>
+<h3 style="margin-top:14px">Copias de seguridad</h3>
 <div id="protCopies"></div>
 <p class="muted">Se guardan solas dentro de este teléfono. No sustituyen un respaldo exportado: guarda también uno en Servicios &gt; Exportar respaldo.</p>
 </div>

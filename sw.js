@@ -1,7 +1,7 @@
 /* TNZ FLETES - Service Worker
-   Para publicar una versión nueva: cambia VERSION (ej. '2.2.1') y sube los archivos.
+   Candidata de pruebas: 2.3.0-rc1. Para una nueva versión, cambia VERSION y sube los archivos.
    El nombre de la caché sale de VERSION; así la app instalada detecta la actualización. */
-const VERSION = '2.2.1';
+const VERSION = '2.3.0-rc1';
 const CACHE = 'tnz-fletes-v' + VERSION;
 const ARCHIVOS = [
   './',
